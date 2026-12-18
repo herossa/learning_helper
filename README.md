@@ -118,6 +118,8 @@ As alternativas e o campo de resposta só são liberados **5 segundos** depois q
 
 Depois de responder há um feedback curto. No acerto ("Certo!") o computador é liberado. No erro ("Quase!") aparece uma tela de espera com contagem regressiva, no mesmo estilo do lembrete de banheiro: por padrão, a criança precisa aguardar **1 minuto** antes de voltar a usar o computador. A duração pode ser ajustada em Configurações. O próximo desafio é agendado a partir do momento da resposta e, se o intervalo vencer durante a espera, ele só aparece quando a contagem terminar.
 
+Também toca um som curto assim que a criança responde: uma sequência ascendente no acerto e um tom descendente suave no erro. Os sons podem ser desligados em Configurações. No Windows é usado o som nativo do sistema; no Linux o app usa o primeiro player disponível (`paplay`, `pw-play`, `aplay` ou `ffplay`) e, se não houver nenhum, segue em silêncio.
+
 Na **primeira execução**, a tela de configurações aparece antes de qualquer desafio. O primeiro desafio só é agendado depois do intervalo configurado (3 minutos por padrão); fechar a tela sem salvar usa os padrões e marca a configuração como concluída.
 
 Módulos, nesta ordem, desbloqueados pela taxa de acerto:
@@ -178,6 +180,7 @@ O que pode ser ajustado:
 - senha de autorização para estender o limite diário;
 - duração da pausa do adulto;
 - lembrete de banheiro (ligado/desligado, intervalo e duração);
+- sons de acerto e erro (ligados/desligados);
 - módulos ativos (Cores, Cores diferentes, Comparação, Contas, Problemas, Perguntas e Leitura);
 - verificação de atualizações ao iniciar (ligada por padrão);
 - autostart no Linux.

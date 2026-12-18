@@ -245,6 +245,16 @@ class SettingsWindow(customtkinter.CTk):
         )
         self._bathroom_switch.pack(side="left", padx=(8, 0))
 
+        sounds_row = customtkinter.CTkFrame(card, fg_color="transparent")
+        sounds_row.pack(fill="x", padx=18, pady=4)
+        customtkinter.CTkLabel(
+            sounds_row, text="Sons de acerto e erro", anchor="w", width=360
+        ).pack(side="left")
+        self._sounds_switch = customtkinter.CTkSwitch(
+            sounds_row, text="", onvalue=True, offvalue=False
+        )
+        self._sounds_switch.pack(side="left", padx=(8, 0))
+
         if autostart.SUPPORTED:
             autostart_row = customtkinter.CTkFrame(card, fg_color="transparent")
             autostart_row.pack(fill="x", padx=18, pady=(4, 12))
@@ -563,6 +573,10 @@ class SettingsWindow(customtkinter.CTk):
             self._bathroom_switch.select()
         else:
             self._bathroom_switch.deselect()
+        if settings.sounds_enabled:
+            self._sounds_switch.select()
+        else:
+            self._sounds_switch.deselect()
         for module, variable in self._module_vars.items():
             variable.set(module in settings.enabled_modules)
         if self._autostart_var is not None:
@@ -671,6 +685,7 @@ class SettingsWindow(customtkinter.CTk):
             bathroom_reminder_enabled=bool(self._bathroom_switch.get()),
             bathroom_interval_seconds=int(round(bathroom_interval * 60)),
             bathroom_duration_seconds=int(round(bathroom_duration)),
+            sounds_enabled=bool(self._sounds_switch.get()),
             enabled_modules=tuple(
                 module
                 for module in MODULE_ORDER

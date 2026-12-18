@@ -102,6 +102,7 @@ class Settings:
     bathroom_reminder_enabled: bool = True
     bathroom_interval_seconds: int = BATHROOM_INTERVAL_SECONDS
     bathroom_duration_seconds: int = BATHROOM_DURATION_SECONDS
+    sounds_enabled: bool = True
     enabled_modules: tuple[str, ...] = MODULE_ORDER
     update_check_on_startup: bool = True
 
