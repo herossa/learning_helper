@@ -276,6 +276,53 @@ def test_daily_usage_rejects_negative_seconds(store: Store) -> None:
     assert store.get_daily_usage("2026-10-25") == 0
 
 
+def test_challenge_window_is_saved_and_survives_reopen(store: Store) -> None:
+    started = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
+    ended = datetime(2026, 12, 18, 10, 0, 8, tzinfo=timezone.utc)
+    assert (
+        store.insert_challenge_window(
+            started_at=started,
+            ended_at=ended,
+            duration_ms=8000,
+            module_id="colors",
+            level=2,
+            outcome="correct",
+            attempt_id=5,
+        )
+        == 1
+    )
+
+    path = store.db_path
+    store.close()
+    reopened = Store(path)
+    try:
+        row = reopened._conn.execute(
+            "SELECT * FROM challenge_windows WHERE id = 1"
+        ).fetchone()
+        assert row["module_id"] == "colors"
+        assert row["level"] == 2
+        assert row["duration_ms"] == 8000
+        assert row["outcome"] == "correct"
+        assert row["attempt_id"] == 5
+    finally:
+        reopened.close()
+
+
+def test_challenge_window_rejects_negative_duration(store: Store) -> None:
+    import pytest
+
+    moment = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
+    with pytest.raises(ValueError):
+        store.insert_challenge_window(
+            started_at=moment,
+            ended_at=moment,
+            duration_ms=-1,
+            module_id="colors",
+            level=1,
+            outcome="interrupted",
+        )
+
+
 def test_settings_roundtrip_and_validation(store: Store) -> None:
     settings = Settings(
         initial_interval_seconds=120,

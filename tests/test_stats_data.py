@@ -124,6 +124,56 @@ def test_database_without_tables_raises(tmp_path: Path) -> None:
         data.load_attempts(path)
 
 
+def test_load_challenge_windows_filters_and_aggregates(tmp_path: Path) -> None:
+    path = tmp_path / "windows.db"
+    store = Store(path)
+    try:
+        records = [
+            ("colors", 1, 4000, datetime(2026, 10, 20, 12, 0, tzinfo=timezone.utc)),
+            ("colors", 2, 8000, datetime(2026, 10, 20, 13, 0, tzinfo=timezone.utc)),
+            ("math", 1, 6000, datetime(2026, 10, 21, 12, 0, tzinfo=timezone.utc)),
+        ]
+        for module, level, duration_ms, started in records:
+            store.insert_challenge_window(
+                started_at=started,
+                ended_at=started,
+                duration_ms=duration_ms,
+                module_id=module,
+                level=level,
+                outcome="correct",
+            )
+    finally:
+        store.close()
+
+    windows = data.load_challenge_windows(path)
+    assert len(windows) == 3
+    assert windows[0].started_at.tzinfo is timezone.utc
+    assert data.load_challenge_windows(path, module_ids=()) == []
+
+    colors = data.load_challenge_windows(path, module_ids=("colors",))
+    assert [window.module_id for window in colors] == ["colors", "colors"]
+
+    since = datetime(2026, 10, 21, tzinfo=timezone.utc)
+    recent = data.load_challenge_windows(path, since=since)
+    assert [window.module_id for window in recent] == ["math"]
+
+    assert data.challenge_time_total_ms(windows) == 18000
+    daily = data.challenge_time_by_day(windows)
+    assert len(daily) == 2
+    assert daily[0].day < daily[1].day
+    assert daily[0].windows == 2
+    assert daily[0].total_ms == 12000
+    assert daily[0].average_ms == pytest.approx(6000)
+
+
+def test_load_challenge_windows_handles_old_database_without_table(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "old.db"
+    sqlite3.connect(path).close()
+    assert data.load_challenge_windows(path) == []
+
+
 def test_connection_is_read_only(populated: Path) -> None:
     with data._readonly_connection(populated) as connection:
         with pytest.raises(sqlite3.OperationalError):

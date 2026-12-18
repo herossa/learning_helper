@@ -68,6 +68,25 @@ class LevelSummary:
     accuracy: float
 
 
+@dataclass(frozen=True)
+class ChallengeWindowRecord:
+    started_at: datetime
+    ended_at: datetime
+    duration_ms: int
+    module_id: str
+    level: int
+    outcome: str
+    attempt_id: int | None
+
+
+@dataclass(frozen=True)
+class ChallengeTimeDaily:
+    day: date
+    windows: int
+    total_ms: int
+    average_ms: float
+
+
 def _readonly_connection(db_path: Path) -> sqlite3.Connection:
     if not db_path.exists():
         raise StatsDataError(f"Banco não encontrado em {db_path}.")
@@ -134,6 +153,61 @@ def load_attempts(
             prompt=row["prompt"],
             given_answer=row["given_answer"],
             correct_answer=row["correct_answer"],
+        )
+        for row in rows
+    ]
+
+
+def load_challenge_windows(
+    db_path: Path,
+    *,
+    since: datetime | None = None,
+    module_ids: tuple[str, ...] | None = None,
+) -> list[ChallengeWindowRecord]:
+    if module_ids is not None and not module_ids:
+        return []
+    sql = """
+        SELECT started_at, ended_at, duration_ms, module_id, level,
+               outcome, attempt_id
+        FROM challenge_windows
+    """
+    clauses: list[str] = []
+    parameters: list[object] = []
+    if since is not None:
+        clauses.append("started_at >= ?")
+        parameters.append(_to_iso(since))
+    if module_ids is not None:
+        placeholders = ", ".join("?" for _ in module_ids)
+        clauses.append(f"module_id IN ({placeholders})")
+        parameters.extend(module_ids)
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY id"
+
+    connection = None
+    try:
+        connection = _readonly_connection(db_path)
+        rows = connection.execute(sql, parameters).fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such table: challenge_windows" in str(exc):
+            return []
+        raise StatsDataError(f"Não foi possível ler o banco: {exc}") from exc
+    except sqlite3.DatabaseError as exc:
+        raise StatsDataError(f"Não foi possível ler o banco: {exc}") from exc
+    finally:
+        if connection is not None:
+            connection.close()
+    return [
+        ChallengeWindowRecord(
+            started_at=_parse_datetime(row["started_at"]),
+            ended_at=_parse_datetime(row["ended_at"]),
+            duration_ms=int(row["duration_ms"]),
+            module_id=row["module_id"],
+            level=int(row["level"]),
+            outcome=row["outcome"],
+            attempt_id=(
+                int(row["attempt_id"]) if row["attempt_id"] is not None else None
+            ),
         )
         for row in rows
     ]
@@ -241,6 +315,33 @@ def by_level(records: list[AttemptRecord]) -> list[LevelSummary]:
                 attempts=len(subset),
                 correct=correct,
                 accuracy=correct / len(subset),
+            )
+        )
+    return summaries
+
+
+def challenge_time_total_ms(
+    windows: list[ChallengeWindowRecord],
+) -> int:
+    return sum(max(0, window.duration_ms) for window in windows)
+
+
+def challenge_time_by_day(
+    windows: list[ChallengeWindowRecord],
+) -> list[ChallengeTimeDaily]:
+    grouped: dict[date, list[ChallengeWindowRecord]] = {}
+    for window in windows:
+        grouped.setdefault(_local_day(window.started_at), []).append(window)
+    summaries = []
+    for day in sorted(grouped):
+        subset = grouped[day]
+        total_ms = challenge_time_total_ms(subset)
+        summaries.append(
+            ChallengeTimeDaily(
+                day=day,
+                windows=len(subset),
+                total_ms=total_ms,
+                average_ms=total_ms / len(subset),
             )
         )
     return summaries

@@ -238,8 +238,8 @@ learning-helper --quit            # encerra o app, as configurações e o servid
 
 O atalho **Estatísticas do Learning Helper** (ou `learning-helper --stats`) abre um painel no navegador, servido localmente:
 
-- indicadores de tentativas, acertos, precisão e dias ativos;
-- tentativas e precisão por dia;
+- indicadores de tentativas, acertos, precisão, dias ativos e tempo em desafios;
+- tentativas e precisão por dia, e tempo de desafio por dia;
 - resumo por módulo, com nível atual e status (liberado, bloqueado ou desativado);
 - precisão por nível;
 - últimas 100 tentativas, com enunciado, resposta e gabarito;
@@ -289,6 +289,8 @@ Banco:
 - Windows: `%LOCALAPPDATA%\learning_helper\learning_helper.db`
 
 O tempo de uso diário fica na tabela `daily_usage`, uma linha por dia local, e não é apagado ao desinstalar.
+
+O tempo de cada janela de desafio exibida (início, fim, duração, módulo, nível, resultado e tentativa vinculada) fica na tabela `challenge_windows`. Só conta o período em que o desafio está na tela, sem a espera após resposta errada; o tempo diário de uso não é alterado por essa medição.
 
 Logs (rotativos, até 1 MB + 2 backups):
 

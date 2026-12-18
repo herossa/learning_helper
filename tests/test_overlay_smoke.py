@@ -20,6 +20,7 @@ from learning_helper.config import RuntimeConfig
 from learning_helper.overlay.main_window import OverlayApp
 from learning_helper.persistence.db import Store
 from learning_helper.security import hash_password
+from learning_helper.stats import data as stats_data
 
 
 @pytest.fixture(autouse=True)
@@ -340,6 +341,10 @@ def test_overlay_wrong_answer_shows_wait_before_hiding(tmp_path, monkeypatch) ->
         assert app._showing is True
         assert store.count_attempts() == 1
         assert store.recent_attempts(spec.module_id, 1)[0].is_correct is False
+        windows = stats_data.load_challenge_windows(store.db_path)
+        assert len(windows) == 1
+        assert windows[0].outcome == "wrong"
+        assert windows[0].attempt_id == store.recent_attempts(spec.module_id, 1)[0].id
 
         deadline = time.monotonic() + 3
         while app._showing and time.monotonic() < deadline:
@@ -379,6 +384,35 @@ def test_overlay_correct_answer_hides_without_wait(tmp_path) -> None:
         assert app._penalty_panel is None
         assert store.count_attempts() == 1
         assert store.recent_attempts(spec.module_id, 1)[0].is_correct is True
+        windows = stats_data.load_challenge_windows(store.db_path)
+        assert len(windows) == 1
+        assert windows[0].outcome == "correct"
+        assert windows[0].attempt_id == store.recent_attempts(spec.module_id, 1)[0].id
+        app.destroy()
+    finally:
+        store.close()
+
+
+def test_overlay_adult_pause_records_interrupted_challenge_window(tmp_path) -> None:
+    store = Store(tmp_path / "learning_helper.db")
+    engine = AdaptiveEngine(store, rng=random.Random(0))
+    try:
+        try:
+            app = OverlayApp(engine, RuntimeConfig(debug=True))
+        except tkinter.TclError:
+            pytest.skip("sem display disponível")
+        app._show_challenge()
+        app.update()
+        assert app._panel is not None
+
+        app._on_adult_pause()
+        app.update()
+        assert app._showing is False
+        assert store.count_attempts() == 0
+        windows = stats_data.load_challenge_windows(store.db_path)
+        assert len(windows) == 1
+        assert windows[0].outcome == "adult_pause"
+        assert windows[0].attempt_id is None
         app.destroy()
     finally:
         store.close()
