@@ -99,6 +99,14 @@ class Store:
             self._conn.execute(
                 "ALTER TABLE profile ADD COLUMN last_bathroom_reminder_at TEXT"
             )
+        if "last_poop_done_day" not in columns:
+            self._conn.execute(
+                "ALTER TABLE profile ADD COLUMN last_poop_done_day TEXT"
+            )
+        if "poop_next_reminder_at" not in columns:
+            self._conn.execute(
+                "ALTER TABLE profile ADD COLUMN poop_next_reminder_at TEXT"
+            )
 
     def _ensure_profile(self) -> None:
         row = self._conn.execute("SELECT id FROM profile WHERE id = 1").fetchone()
@@ -184,7 +192,8 @@ class Store:
         row = self._conn.execute(
             """
             SELECT unlocked_modules_json, levels_json, last_interrupt_at,
-                   adult_pause_until, interval_seconds, last_bathroom_reminder_at
+                   adult_pause_until, interval_seconds, last_bathroom_reminder_at,
+                   last_poop_done_day, poop_next_reminder_at
             FROM profile WHERE id = 1
             """
         ).fetchone()
@@ -199,20 +208,28 @@ class Store:
             adult_pause_until=_loads_dt(row["adult_pause_until"]),
             interval_seconds=int(row["interval_seconds"]),
             last_bathroom_reminder_at=_loads_dt(row["last_bathroom_reminder_at"]),
+            last_poop_done_day=row["last_poop_done_day"],
+            poop_next_reminder_at=_loads_dt(row["poop_next_reminder_at"]),
         )
 
     def save_profile(self, profile: Profile) -> None:
         self._conn.execute(
             """
-            INSERT INTO profile (id, unlocked_modules_json, levels_json, last_interrupt_at, adult_pause_until, interval_seconds, last_bathroom_reminder_at)
-            VALUES (1, ?, ?, ?, ?, ?, ?)
+            INSERT INTO profile (
+                id, unlocked_modules_json, levels_json, last_interrupt_at,
+                adult_pause_until, interval_seconds, last_bathroom_reminder_at,
+                last_poop_done_day, poop_next_reminder_at
+            )
+            VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 unlocked_modules_json = excluded.unlocked_modules_json,
                 levels_json = excluded.levels_json,
                 last_interrupt_at = excluded.last_interrupt_at,
                 adult_pause_until = excluded.adult_pause_until,
                 interval_seconds = excluded.interval_seconds,
-                last_bathroom_reminder_at = excluded.last_bathroom_reminder_at
+                last_bathroom_reminder_at = excluded.last_bathroom_reminder_at,
+                last_poop_done_day = excluded.last_poop_done_day,
+                poop_next_reminder_at = excluded.poop_next_reminder_at
             """,
             (
                 json.dumps(profile.unlocked_modules),
@@ -221,6 +238,8 @@ class Store:
                 _dumps_dt(profile.adult_pause_until),
                 profile.interval_seconds,
                 _dumps_dt(profile.last_bathroom_reminder_at),
+                profile.last_poop_done_day,
+                _dumps_dt(profile.poop_next_reminder_at),
             ),
         )
         self._conn.commit()
@@ -311,6 +330,37 @@ class Store:
                 int(level),
                 outcome,
                 attempt_id,
+            ),
+        )
+        self._conn.commit()
+        return int(cursor.lastrowid)
+
+    def insert_reminder_window(
+        self,
+        *,
+        kind: str,
+        started_at: datetime,
+        ended_at: datetime,
+        duration_ms: int,
+        outcome: str,
+        message: str | None = None,
+    ) -> int:
+        duration = int(duration_ms)
+        if duration < 0:
+            raise ValueError("O tempo do lembrete não pode ser negativo.")
+        cursor = self._conn.execute(
+            """
+            INSERT INTO reminder_windows (
+                kind, started_at, ended_at, duration_ms, outcome, message
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                kind,
+                _dumps_dt(started_at),
+                _dumps_dt(ended_at),
+                duration,
+                outcome,
+                message,
             ),
         )
         self._conn.commit()

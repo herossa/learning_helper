@@ -234,6 +234,15 @@ class SettingsWindow(customtkinter.CTk):
         )
         self._entry_row(card, "bathroom_interval", "Intervalo do lembrete de banheiro", "min")
         self._entry_row(card, "bathroom_duration", "Duração do lembrete de banheiro", "s")
+        self._entry_row(
+            card, "poop_interval", "Intervalo do lembrete de cocô", "min"
+        )
+        self._entry_row(
+            card, "poop_start", "Início da janela de cocô (HH:MM)", width=80
+        )
+        self._entry_row(
+            card, "poop_end", "Fim da janela de cocô (HH:MM)", width=80
+        )
 
         bathroom_row = customtkinter.CTkFrame(card, fg_color="transparent")
         bathroom_row.pack(fill="x", padx=18, pady=4)
@@ -244,6 +253,21 @@ class SettingsWindow(customtkinter.CTk):
             bathroom_row, text="", onvalue=True, offvalue=False
         )
         self._bathroom_switch.pack(side="left", padx=(8, 0))
+
+        poop_row = customtkinter.CTkFrame(card, fg_color="transparent")
+        poop_row.pack(fill="x", padx=18, pady=4)
+        customtkinter.CTkLabel(
+            poop_row, text="Lembrete de cocô ativo", anchor="w", width=360
+        ).pack(side="left")
+        self._poop_switch = customtkinter.CTkSwitch(
+            poop_row, text="", onvalue=True, offvalue=False
+        )
+        self._poop_switch.pack(side="left", padx=(8, 0))
+        self._caption(
+            card,
+            "O lembrete de cocô aparece dentro da janela configurada e fica na "
+            "tela até a criança escolher um dos botões.",
+        )
 
         sounds_row = customtkinter.CTkFrame(card, fg_color="transparent")
         sounds_row.pack(fill="x", padx=18, pady=4)
@@ -561,6 +585,9 @@ class SettingsWindow(customtkinter.CTk):
             "wrong_answer_wait": str(settings.wrong_answer_wait_seconds),
             "bathroom_interval": _fmt_minutes(settings.bathroom_interval_seconds),
             "bathroom_duration": str(settings.bathroom_duration_seconds),
+            "poop_interval": _fmt_minutes(settings.poop_interval_seconds),
+            "poop_start": settings.poop_window_start,
+            "poop_end": settings.poop_window_end,
             "extension_password": "",
             "extension_password_confirm": "",
         }
@@ -573,6 +600,10 @@ class SettingsWindow(customtkinter.CTk):
             self._bathroom_switch.select()
         else:
             self._bathroom_switch.deselect()
+        if settings.poop_reminder_enabled:
+            self._poop_switch.select()
+        else:
+            self._poop_switch.deselect()
         if settings.sounds_enabled:
             self._sounds_switch.select()
         else:
@@ -637,6 +668,11 @@ class SettingsWindow(customtkinter.CTk):
         bathroom_duration = self._number(
             "bathroom_duration", "Duração do banheiro", errors
         )
+        poop_interval = self._number(
+            "poop_interval", "Intervalo do lembrete de cocô", errors
+        )
+        poop_start = self._vars["poop_start"].get().strip()
+        poop_end = self._vars["poop_end"].get().strip()
 
         password = self._vars["extension_password"].get()
         password_confirmation = self._vars["extension_password_confirm"].get()
@@ -685,6 +721,10 @@ class SettingsWindow(customtkinter.CTk):
             bathroom_reminder_enabled=bool(self._bathroom_switch.get()),
             bathroom_interval_seconds=int(round(bathroom_interval * 60)),
             bathroom_duration_seconds=int(round(bathroom_duration)),
+            poop_reminder_enabled=bool(self._poop_switch.get()),
+            poop_window_start=poop_start,
+            poop_window_end=poop_end,
+            poop_interval_seconds=int(round(poop_interval * 60)),
             sounds_enabled=bool(self._sounds_switch.get()),
             enabled_modules=tuple(
                 module

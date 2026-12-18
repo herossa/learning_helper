@@ -8,7 +8,7 @@ A proposta é diferente de uma plataforma de estudos. Em vez de sessões longas 
 
 São atividades de cores, comparação, contas, problemas, perguntas e leitura. Elas exercitam atenção, linguagem, memória de trabalho e resolução de problemas, sempre em pequenas doses que cabem na rotina.
 
-O lembrete de banheiro segue a mesma lógica de suporte: um aviso visual simples, com contagem regressiva, que ajuda na transição e na autonomia. Ele não é uma punição nem interrompe o aprendizado; faz parte do cuidado com a rotina.
+O lembrete de banheiro segue a mesma lógica de suporte: um aviso visual simples, com contagem regressiva, que ajuda na transição e na autonomia. Ele não é uma punição nem interrompe o aprendizado; faz parte do cuidado com a rotina. O lembrete de cocô complementa essa rotina com perguntas de dinossauro, uma janela de horário configurável e botões para registrar que a criança já foi ao banheiro ou adiar por 5 minutos.
 
 Tudo funciona localmente, os dados ficam na máquina e os intervalos, módulos e limites podem ser ajustados pelos adultos. O objetivo não é substituir acompanhamento pedagógico, fonoaudiológico ou terapêutico, mas criar uma ponte leve entre as necessidades do dia a dia e pequenos momentos de aprendizagem.
 
@@ -20,6 +20,7 @@ Tudo funciona localmente, os dados ficam na máquina e os intervalos, módulos e
 - Tela de configurações na primeira execução e depois pelo atalho/CLI
 - Estatísticas no navegador (tentativas, acertos, níveis e evolução)
 - Lembrete de banheiro a cada 30 minutos, bloqueando a tela por 1 minuto
+- Lembrete de cocô com janela de horário, mensagens de dinossauro e respostas “Já fui hoje” / “Me lembre em 5 minutos”
 - Instalação por usuário, sem root, no Windows e no Linux
 - Atualização silenciosa pelo GitHub Releases, com verificação SHA-256
 - Dados guardados só na máquina, em SQLite
@@ -180,6 +181,7 @@ O que pode ser ajustado:
 - senha de autorização para estender o limite diário;
 - duração da pausa do adulto;
 - lembrete de banheiro (ligado/desligado, intervalo e duração);
+- lembrete de cocô (ligado/desligado, início/fim da janela em `HH:MM` e intervalo entre lembretes);
 - sons de acerto e erro (ligados/desligados);
 - módulos ativos (Cores, Cores diferentes, Comparação, Contas, Problemas, Perguntas e Leitura);
 - verificação de atualizações ao iniciar (ligada por padrão);
@@ -197,7 +199,7 @@ Quando há uma versão nova:
 
 1. o pacote adequado é baixado em segundo plano para a pasta de dados;
 2. o SHA-256 publicado no manifesto é conferido antes de qualquer instalação;
-3. a atualização só é aplicada quando o overlay está ocioso, ou seja, sem desafio nem lembrete de banheiro na tela;
+3. a atualização só é aplicada quando o overlay está ocioso, ou seja, sem desafio, lembrete de banheiro ou lembrete de cocô na tela;
 4. o app se fecha e a instalação roda **sem janelas** (`/VERYSILENT` no Windows ou o instalador por usuário no Linux);
 5. o app reabre na versão nova.
 
@@ -241,8 +243,8 @@ learning-helper --quit            # encerra o app, as configurações e o servid
 
 O atalho **Estatísticas do Learning Helper** (ou `learning-helper --stats`) abre um painel no navegador, servido localmente:
 
-- indicadores de tentativas, acertos, precisão, dias ativos e tempo em desafios;
-- tentativas e precisão por dia, e tempo de desafio por dia;
+- indicadores de tentativas, acertos, precisão, dias ativos, tempo em desafios e tempo no lembrete de cocô;
+- tentativas e precisão por dia, tempo de desafio por dia e tempo do lembrete de cocô por dia;
 - resumo por módulo, com nível atual e status (liberado, bloqueado ou desativado);
 - precisão por nível;
 - últimas 100 tentativas, com enunciado, resposta e gabarito;
@@ -252,7 +254,7 @@ O painel abre uma janela pequena com **Encerrar**; fechá-la desliga o servidor 
 
 ## Atalho do adulto
 
-`Control+Alt+Shift+P` fecha o desafio (sem gravar tentativa), a espera por resposta errada, o lembrete de banheiro ou o bloqueio diário e pausa novos bloqueios por **30 minutos**. Não aparece na tela da criança. Esc e Alt+F4 não fecham o desafio nem a contagem. No bloqueio diário, o tempo continua contando durante a pausa.
+`Control+Alt+Shift+P` fecha o desafio (sem gravar tentativa), a espera por resposta errada, o lembrete de banheiro, o lembrete de cocô ou o bloqueio diário e pausa novos bloqueios por **30 minutos**. Não aparece na tela da criança. Esc e Alt+F4 não fecham o desafio nem a contagem. No bloqueio diário, o tempo continua contando durante a pausa.
 
 ## Lembrete de banheiro
 
@@ -270,6 +272,17 @@ O lembrete vem **ligado** por padrão e o intervalo/duração podem ser mudados 
 learning-helper --disable-bathroom-reminder
 learning-helper --enable-bathroom-reminder
 ```
+
+## Lembrete de cocô
+
+O lembrete de cocô aparece dentro de uma janela de horário configurável (por padrão, **18:00–20:00**) e fica na tela até a criança responder, sem fechar sozinho. O intervalo entre lembretes é configurável (padrão: **30 minutos**). Ele vem **desligado** por padrão e pode ser ativado em **Configurações → Rotina**.
+
+- A pergunta varia entre seis mensagens de dinossauro, sorteadas sem repetir a anterior.
+- **Já fui hoje** grava o dia local e não mostra mais lembretes até a janela do próximo dia.
+- **Me lembre em 5 minutos** fecha o lembrete e agenda uma nova exibição em 5 minutos (mesmo que ultrapasse um pouco o fim da janela).
+- Se o app abrir já dentro da janela, o lembrete aparece assim que possível. Fora da janela, fica agendado para o início do próximo dia.
+- Enquanto está na tela, adia desafios, lembrete de banheiro e atualizações; desafio, banheiro, pausa do adulto ou bloqueio diário também adiam ou interrompem o lembrete de cocô.
+- `Control+Alt+Shift+P` fecha o lembrete sem marcar “Já fui hoje”. O tempo de cada exibição fica registrado na tabela `reminder_windows`, com o resultado (`done`, `snoozed`, `adult_pause` ou `interrupted`), e aparece nas Estatísticas.
 
 ## Limite diário de uso
 
@@ -294,6 +307,8 @@ Banco:
 O tempo de uso diário fica na tabela `daily_usage`, uma linha por dia local, e não é apagado ao desinstalar.
 
 O tempo de cada janela de desafio exibida (início, fim, duração, módulo, nível, resultado e tentativa vinculada) fica na tabela `challenge_windows`. Só conta o período em que o desafio está na tela, sem a espera após resposta errada; o tempo diário de uso não é alterado por essa medição.
+
+O tempo de cada lembrete de cocô exibido (início, fim, duração, resultado e mensagem) fica na tabela `reminder_windows`. A duração inclui todo o período em que o painel ficou visível até um botão ou uma interrupção; o tempo diário de uso não é alterado por essa medição.
 
 Logs (rotativos, até 1 MB + 2 backups):
 
@@ -481,6 +496,8 @@ src/learning_helper/
 ├── autostart.py         # entrada .desktop por usuário (Linux)
 ├── single_instance.py   # trava de arquivo multiplataforma
 ├── reminders.py         # cálculo do lembrete de banheiro (sem Tk)
+├── poop_reminder.py     # janela, mensagens e sorteio do lembrete de cocô (sem Tk)
+├── reminder_time.py     # medição do tempo do lembrete de cocô
 ├── config.py            # constantes padrão e configuração de execução
 ├── updates/             # manifesto, download, estado e aplicação de atualizações
 ├── adaptive/            # motor adaptativo (níveis, desbloqueio, intervalo)
@@ -545,10 +562,11 @@ O ícone é um placeholder gerado por `packaging/make_icon.py` (PNG 512 e ICO mu
 uv run python packaging/make_icon.py
 ```
 
-A imagem do lembrete de banheiro (`src/learning_helper/overlay/bathroom.png`) segue a mesma ideia e é gerada por `packaging/make_bathroom_image.py`:
+A imagem do lembrete de banheiro (`src/learning_helper/overlay/bathroom.png`) segue a mesma ideia e é gerada por `packaging/make_bathroom_image.py`. A imagem do dinossauro do lembrete de cocô (`src/learning_helper/overlay/poop.png`) é gerada por `packaging/make_poop_image.py`:
 
 ```bash
 uv run python packaging/make_bathroom_image.py
+uv run python packaging/make_poop_image.py
 ```
 
 ## Release

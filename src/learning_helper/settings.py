@@ -26,9 +26,13 @@ from learning_helper.config import (
     MAX_LEVEL,
     MIN_INTERVAL_SECONDS,
     MODULE_ORDER,
+    POOP_REMINDER_INTERVAL_SECONDS,
+    POOP_WINDOW_END,
+    POOP_WINDOW_START,
     UNLOCK_THRESHOLD,
     WRONG_ANSWER_WAIT_SECONDS,
 )
+from learning_helper.poop_reminder import parse_clock_minutes
 
 INTERVAL_FLOOR_SECONDS = 60
 INTERVAL_CEILING_SECONDS = 60 * 60
@@ -53,6 +57,8 @@ BATHROOM_INTERVAL_FLOOR_SECONDS = 5 * 60
 BATHROOM_INTERVAL_CEILING_SECONDS = 4 * 60 * 60
 BATHROOM_DURATION_FLOOR_SECONDS = 10
 BATHROOM_DURATION_CEILING_SECONDS = 300
+POOP_INTERVAL_FLOOR_SECONDS = 5 * 60
+POOP_INTERVAL_CEILING_SECONDS = 4 * 60 * 60
 
 
 def _clamp(value: int, minimum: int, maximum: int) -> int:
@@ -103,6 +109,10 @@ class Settings:
     bathroom_interval_seconds: int = BATHROOM_INTERVAL_SECONDS
     bathroom_duration_seconds: int = BATHROOM_DURATION_SECONDS
     sounds_enabled: bool = True
+    poop_reminder_enabled: bool = False
+    poop_window_start: str = POOP_WINDOW_START
+    poop_window_end: str = POOP_WINDOW_END
+    poop_interval_seconds: int = POOP_REMINDER_INTERVAL_SECONDS
     enabled_modules: tuple[str, ...] = MODULE_ORDER
     update_check_on_startup: bool = True
 
@@ -183,6 +193,13 @@ class Settings:
                 self.bathroom_duration_seconds,
                 BATHROOM_DURATION_FLOOR_SECONDS,
                 BATHROOM_DURATION_CEILING_SECONDS,
+            ),
+            poop_window_start=str(self.poop_window_start or "").strip(),
+            poop_window_end=str(self.poop_window_end or "").strip(),
+            poop_interval_seconds=_clamp(
+                self.poop_interval_seconds,
+                POOP_INTERVAL_FLOOR_SECONDS,
+                POOP_INTERVAL_CEILING_SECONDS,
             ),
             enabled_modules=tuple(modules),
         )
@@ -282,6 +299,26 @@ class Settings:
                 "O lembrete de banheiro deve durar entre "
                 f"{BATHROOM_DURATION_FLOOR_SECONDS} e "
                 f"{BATHROOM_DURATION_CEILING_SECONDS} segundos."
+            )
+        poop_start = parse_clock_minutes(self.poop_window_start)
+        poop_end = parse_clock_minutes(self.poop_window_end)
+        if poop_start is None or poop_end is None:
+            errors.append(
+                "Os horários do lembrete de cocô devem estar no formato HH:MM."
+            )
+        elif poop_start >= poop_end:
+            errors.append(
+                "O início da janela do lembrete de cocô deve ser antes do fim."
+            )
+        if not (
+            POOP_INTERVAL_FLOOR_SECONDS
+            <= self.poop_interval_seconds
+            <= POOP_INTERVAL_CEILING_SECONDS
+        ):
+            errors.append(
+                "O intervalo do lembrete de cocô deve ficar entre "
+                f"{POOP_INTERVAL_FLOOR_SECONDS // 60} minutos e "
+                f"{POOP_INTERVAL_CEILING_SECONDS // 3600} horas."
             )
         modules = list(self.enabled_modules)
         if not modules:

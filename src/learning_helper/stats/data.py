@@ -87,6 +87,24 @@ class ChallengeTimeDaily:
     average_ms: float
 
 
+@dataclass(frozen=True)
+class ReminderWindowRecord:
+    kind: str
+    started_at: datetime
+    ended_at: datetime
+    duration_ms: int
+    outcome: str
+    message: str | None
+
+
+@dataclass(frozen=True)
+class ReminderTimeDaily:
+    day: date
+    windows: int
+    total_ms: int
+    average_ms: float
+
+
 def _readonly_connection(db_path: Path) -> sqlite3.Connection:
     if not db_path.exists():
         raise StatsDataError(f"Banco não encontrado em {db_path}.")
@@ -208,6 +226,54 @@ def load_challenge_windows(
             attempt_id=(
                 int(row["attempt_id"]) if row["attempt_id"] is not None else None
             ),
+        )
+        for row in rows
+    ]
+
+
+def load_reminder_windows(
+    db_path: Path,
+    *,
+    since: datetime | None = None,
+    kind: str | None = None,
+) -> list[ReminderWindowRecord]:
+    sql = """
+        SELECT kind, started_at, ended_at, duration_ms, outcome, message
+        FROM reminder_windows
+    """
+    clauses: list[str] = []
+    parameters: list[object] = []
+    if since is not None:
+        clauses.append("started_at >= ?")
+        parameters.append(_to_iso(since))
+    if kind is not None:
+        clauses.append("kind = ?")
+        parameters.append(kind)
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY id"
+
+    connection = None
+    try:
+        connection = _readonly_connection(db_path)
+        rows = connection.execute(sql, parameters).fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such table: reminder_windows" in str(exc):
+            return []
+        raise StatsDataError(f"Não foi possível ler o banco: {exc}") from exc
+    except sqlite3.DatabaseError as exc:
+        raise StatsDataError(f"Não foi possível ler o banco: {exc}") from exc
+    finally:
+        if connection is not None:
+            connection.close()
+    return [
+        ReminderWindowRecord(
+            kind=row["kind"],
+            started_at=_parse_datetime(row["started_at"]),
+            ended_at=_parse_datetime(row["ended_at"]),
+            duration_ms=int(row["duration_ms"]),
+            outcome=row["outcome"],
+            message=row["message"],
         )
         for row in rows
     ]
@@ -338,6 +404,33 @@ def challenge_time_by_day(
         total_ms = challenge_time_total_ms(subset)
         summaries.append(
             ChallengeTimeDaily(
+                day=day,
+                windows=len(subset),
+                total_ms=total_ms,
+                average_ms=total_ms / len(subset),
+            )
+        )
+    return summaries
+
+
+def reminder_time_total_ms(
+    windows: list[ReminderWindowRecord],
+) -> int:
+    return sum(max(0, window.duration_ms) for window in windows)
+
+
+def reminder_time_by_day(
+    windows: list[ReminderWindowRecord],
+) -> list[ReminderTimeDaily]:
+    grouped: dict[date, list[ReminderWindowRecord]] = {}
+    for window in windows:
+        grouped.setdefault(_local_day(window.started_at), []).append(window)
+    summaries = []
+    for day in sorted(grouped):
+        subset = grouped[day]
+        total_ms = reminder_time_total_ms(subset)
+        summaries.append(
+            ReminderTimeDaily(
                 day=day,
                 windows=len(subset),
                 total_ms=total_ms,

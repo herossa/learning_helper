@@ -60,6 +60,13 @@ BATHROOM_DEFER_SECONDS = 15
 DEBUG_BATHROOM_INTERVAL_SECONDS = 20
 DEBUG_BATHROOM_DURATION_SECONDS = 10
 
+# Lembrete de cocô: aparece dentro de uma janela de horário configurável.
+# Fica na tela até a criança escolher um dos botões (ou o adulto interromper).
+POOP_WINDOW_START = "18:00"
+POOP_WINDOW_END = "20:00"
+POOP_REMINDER_INTERVAL_SECONDS = 30 * 60
+POOP_SNOOZE_SECONDS = 5 * 60
+
 ADULT_SHORTCUT = "<Control-Alt-Shift-p>"
 ADULT_SHORTCUT_LABEL = "Control+Alt+Shift+P"
 

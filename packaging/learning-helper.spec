@@ -23,6 +23,10 @@ datas = [
         "learning_helper/overlay",
     ),
     (
+        str(SRC / "learning_helper" / "overlay" / "poop.png"),
+        "learning_helper/overlay",
+    ),
+    (
         str(SRC / "learning_helper" / "overlay" / "sounds"),
         "learning_helper/overlay/sounds",
     ),

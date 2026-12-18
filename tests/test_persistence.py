@@ -1,6 +1,8 @@
 import sqlite3
 from datetime import datetime, timezone
 
+import pytest
+
 from learning_helper.adaptive.models import Profile
 from learning_helper.config import INITIAL_INTERVAL_SECONDS
 from learning_helper.persistence.db import Store
@@ -266,6 +268,75 @@ def test_daily_usage_accumulates_and_survives_reopen(store: Store) -> None:
         assert reopened.get_daily_usage("2026-10-25") == 45
     finally:
         reopened.close()
+
+
+def test_poop_reminder_profile_fields_roundtrip(store: Store) -> None:
+    next_at = datetime(2026, 12, 18, 22, 30, tzinfo=timezone.utc)
+    profile = store.get_profile()
+    assert profile.last_poop_done_day is None
+    assert profile.poop_next_reminder_at is None
+    profile.last_poop_done_day = "2026-12-18"
+    profile.poop_next_reminder_at = next_at
+    store.save_profile(profile)
+
+    loaded = store.get_profile()
+    assert loaded.last_poop_done_day == "2026-12-18"
+    assert loaded.poop_next_reminder_at == next_at
+
+
+def test_poop_reminder_insert_window_and_negative_duration(store: Store) -> None:
+    started = datetime(2026, 12, 18, 21, 0, tzinfo=timezone.utc)
+    ended = datetime(2026, 12, 18, 21, 2, tzinfo=timezone.utc)
+    row_id = store.insert_reminder_window(
+        kind="poop",
+        started_at=started,
+        ended_at=ended,
+        duration_ms=120_000,
+        outcome="snoozed",
+        message="Mensagem",
+    )
+    assert row_id == 1
+    with pytest.raises(ValueError):
+        store.insert_reminder_window(
+            kind="poop",
+            started_at=started,
+            ended_at=ended,
+            duration_ms=-1,
+            outcome="snoozed",
+        )
+
+
+def test_migration_adds_poop_reminder_profile_columns(tmp_path) -> None:
+    db_path = tmp_path / "legacy_poop.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE profile (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            unlocked_modules_json TEXT NOT NULL,
+            levels_json TEXT NOT NULL,
+            last_interrupt_at TEXT,
+            adult_pause_until TEXT,
+            interval_seconds INTEGER NOT NULL DEFAULT 180,
+            last_bathroom_reminder_at TEXT
+        );
+        INSERT INTO profile (id, unlocked_modules_json, levels_json)
+        VALUES (1, '["colors"]', '{"colors": 1}');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    store = Store(db_path)
+    try:
+        profile = store.get_profile()
+        assert profile.last_poop_done_day is None
+        assert profile.poop_next_reminder_at is None
+        profile.last_poop_done_day = "2026-12-18"
+        store.save_profile(profile)
+        assert store.get_profile().last_poop_done_day == "2026-12-18"
+    finally:
+        store.close()
 
 
 def test_daily_usage_rejects_negative_seconds(store: Store) -> None:

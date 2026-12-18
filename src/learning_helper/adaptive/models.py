@@ -78,6 +78,8 @@ class Profile:
     adult_pause_until: datetime | None = None
     interval_seconds: int = INITIAL_INTERVAL_SECONDS
     last_bathroom_reminder_at: datetime | None = None
+    last_poop_done_day: str | None = None
+    poop_next_reminder_at: datetime | None = None
 
     @classmethod
     def default(cls) -> Profile:

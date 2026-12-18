@@ -54,6 +54,18 @@ def _load_challenge_windows(
 
 
 @st.cache_data(ttl=15, show_spinner=False)
+def _load_reminder_windows(
+    db_path: str,
+    days: int | None,
+) -> list[data.ReminderWindowRecord]:
+    return data.load_reminder_windows(
+        Path(db_path),
+        since=_since(days),
+        kind="poop",
+    )
+
+
+@st.cache_data(ttl=15, show_spinner=False)
 def _load_profile(db_path: str) -> data.ProfileSummary | None:
     return data.load_profile(Path(db_path))
 
@@ -140,12 +152,15 @@ def main() -> None:
         windows = _load_challenge_windows(
             str(db_path), PERIODS[period_label], tuple(selected_modules)
         )
+        poop_windows = _load_reminder_windows(
+            str(db_path), PERIODS[period_label]
+        )
     except data.StatsDataError as exc:
         st.error(str(exc))
         st.stop()
 
     totals = data.kpis(records)
-    columns = st.columns(5)
+    columns = st.columns(6)
     columns[0].metric("Tentativas", totals.attempts)
     columns[1].metric("Acertos", totals.correct)
     columns[2].metric("Precisão", _accuracy(totals.accuracy))
@@ -154,8 +169,12 @@ def main() -> None:
         "Tempo em desafios",
         _format_elapsed_ms(data.challenge_time_total_ms(windows)),
     )
+    columns[5].metric(
+        "Tempo no lembrete de cocô",
+        _format_elapsed_ms(data.reminder_time_total_ms(poop_windows)),
+    )
 
-    if not records:
+    if not records and not poop_windows:
         st.info(
             "Ainda não há tentativas no período selecionado. Experimente "
             "escolher “Tudo”."
@@ -168,21 +187,27 @@ def main() -> None:
 
     with evolution:
         daily = data.by_day(records)
-        frame = pd.DataFrame(
-            {
-                "Dia": pd.to_datetime([item.day for item in daily]),
-                "Tentativas": [item.attempts for item in daily],
-                "Precisão (%)": [round(item.accuracy * 100, 1) for item in daily],
-            }
-        ).set_index("Dia")
-        st.subheader("Tentativas por dia")
-        st.bar_chart(frame["Tentativas"])
-        st.subheader("Precisão por dia")
-        st.line_chart(frame["Precisão (%)"])
-        st.caption(
-            "A precisão é calculada sobre as tentativas do dia; dias sem "
-            "tentativas não aparecem no gráfico."
-        )
+        if daily:
+            frame = pd.DataFrame(
+                {
+                    "Dia": pd.to_datetime([item.day for item in daily]),
+                    "Tentativas": [item.attempts for item in daily],
+                    "Precisão (%)": [round(item.accuracy * 100, 1) for item in daily],
+                }
+            ).set_index("Dia")
+            st.subheader("Tentativas por dia")
+            st.bar_chart(frame["Tentativas"])
+            st.subheader("Precisão por dia")
+            st.line_chart(frame["Precisão (%)"])
+            st.caption(
+                "A precisão é calculada sobre as tentativas do dia; dias sem "
+                "tentativas não aparecem no gráfico."
+            )
+        else:
+            st.info(
+                "Ainda não há tentativas no período selecionado. Experimente "
+                "escolher “Tudo”."
+            )
 
         windows_daily = data.challenge_time_by_day(windows)
         if windows_daily:
@@ -199,6 +224,23 @@ def main() -> None:
             st.caption(
                 "Tempo total em que o desafio ficou na tela, sem contar a "
                 "espera após resposta errada."
+            )
+
+        poop_daily = data.reminder_time_by_day(poop_windows)
+        if poop_daily:
+            poop_frame = pd.DataFrame(
+                {
+                    "Dia": pd.to_datetime([item.day for item in poop_daily]),
+                    "Tempo (s)": [
+                        round(item.total_ms / 1000, 1) for item in poop_daily
+                    ],
+                }
+            ).set_index("Dia")
+            st.subheader("Tempo do lembrete de cocô por dia")
+            st.bar_chart(poop_frame["Tempo (s)"])
+            st.caption(
+                "Tempo total em que o lembrete de cocô ficou na tela até a "
+                "resposta da criança ou uma interrupção."
             )
 
     with modules:

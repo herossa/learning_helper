@@ -163,11 +163,17 @@ def self_check() -> int:
         for name in ("questions", "reading"):
             if not load_bank(name):
                 raise RuntimeError(f"banco {name}.json vazio")
-        from learning_helper.overlay.images import load_bathroom_image
+        from learning_helper.overlay.images import (
+            load_bathroom_image,
+            load_poop_image,
+        )
 
         image = load_bathroom_image()
         if image.width <= 0 or image.height <= 0:
             raise RuntimeError("bathroom.png inválido")
+        poop_image = load_poop_image()
+        if poop_image.width <= 0 or poop_image.height <= 0:
+            raise RuntimeError("poop.png inválido")
 
         import wave
 

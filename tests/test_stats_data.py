@@ -178,3 +178,51 @@ def test_connection_is_read_only(populated: Path) -> None:
     with data._readonly_connection(populated) as connection:
         with pytest.raises(sqlite3.OperationalError):
             connection.execute("DELETE FROM attempts")
+
+
+def test_load_reminder_windows_filters_and_aggregates(tmp_path: Path) -> None:
+    path = tmp_path / "reminders.db"
+    store = Store(path)
+    try:
+        records = [
+            ("poop", 4000, "done", datetime(2026, 10, 20, 12, 0, tzinfo=timezone.utc)),
+            ("poop", 8000, "snoozed", datetime(2026, 10, 20, 13, 0, tzinfo=timezone.utc)),
+            ("other", 6000, "done", datetime(2026, 10, 20, 14, 0, tzinfo=timezone.utc)),
+            ("poop", 6000, "done", datetime(2026, 10, 21, 12, 0, tzinfo=timezone.utc)),
+        ]
+        for kind, duration_ms, outcome, started in records:
+            store.insert_reminder_window(
+                kind=kind,
+                started_at=started,
+                ended_at=started,
+                duration_ms=duration_ms,
+                outcome=outcome,
+                message="Mensagem",
+            )
+    finally:
+        store.close()
+
+    windows = data.load_reminder_windows(path, kind="poop")
+    assert [window.duration_ms for window in windows] == [4000, 8000, 6000]
+    assert windows[0].started_at.tzinfo is timezone.utc
+    assert windows[0].message == "Mensagem"
+
+    since = datetime(2026, 10, 21, tzinfo=timezone.utc)
+    recent = data.load_reminder_windows(path, since=since, kind="poop")
+    assert [window.duration_ms for window in recent] == [6000]
+
+    assert data.reminder_time_total_ms(windows) == 18000
+    daily = data.reminder_time_by_day(windows)
+    assert len(daily) == 2
+    assert daily[0].day < daily[1].day
+    assert daily[0].windows == 2
+    assert daily[0].total_ms == 12000
+    assert daily[0].average_ms == pytest.approx(6000)
+
+
+def test_load_reminder_windows_handles_old_database_without_table(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "old_reminders.db"
+    sqlite3.connect(path).close()
+    assert data.load_reminder_windows(path) == []

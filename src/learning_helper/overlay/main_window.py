@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import logging
 import tkinter as tk
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import customtkinter
 from screeninfo import get_monitors
 
-from learning_helper import lifecycle, power, reminders
+from learning_helper import lifecycle, poop_reminder, power, reminders
 from learning_helper.adaptive.engine import AdaptiveEngine
 from learning_helper.adaptive.models import ChallengeSpec
 from learning_helper.challenge_time import ChallengeTimeTracker
@@ -22,6 +22,7 @@ from learning_helper.config import (
     DEBUG_WRONG_ANSWER_WAIT_SECONDS,
     EXTENSION_MINUTES_MAX,
     EXTENSION_MINUTES_MIN,
+    POOP_SNOOZE_SECONDS,
     RuntimeConfig,
 )
 from learning_helper.overlay.bathroom import BathroomPanel
@@ -29,6 +30,8 @@ from learning_helper.overlay.countdown import WRONG_CARD_COLOR, CountdownPanel
 from learning_helper.overlay.daily_limit import DailyLimitPanel, ExtensionPanel
 from learning_helper.overlay.geometry import format_geometry
 from learning_helper.overlay.host import ChallengePanel
+from learning_helper.overlay.poop import PoopReminderPanel
+from learning_helper.reminder_time import ReminderTimeTracker
 from learning_helper.security import verify_password
 from learning_helper.sounds import SoundPlayer
 from learning_helper.usage import DailyUsage
@@ -77,6 +80,11 @@ class OverlayApp(customtkinter.CTk):
         self._bathroom_panel: BathroomPanel | None = None
         self._bathroom_visible = False
         self._bathroom_job: str | None = None
+        self._poop_panel: PoopReminderPanel | None = None
+        self._poop_visible = False
+        self._poop_job: str | None = None
+        self._poop_message_picker = poop_reminder.MessagePicker()
+        self._poop_message: str | None = None
         self._quit_job: str | None = None
         self._update_job: str | None = None
         self._daily_limit_panel: DailyLimitPanel | None = None
@@ -93,6 +101,7 @@ class OverlayApp(customtkinter.CTk):
             ),
         )
         self._challenge_time = ChallengeTimeTracker(self.engine.store)
+        self._poop_time = ReminderTimeTracker(self.engine.store, kind="poop")
         self._sounds = SoundPlayer()
 
         customtkinter.set_appearance_mode("light")
@@ -114,6 +123,7 @@ class OverlayApp(customtkinter.CTk):
             close_btn.place(x=10, y=10)
 
         self._schedule_bathroom()
+        self._schedule_poop_reminder()
         self._schedule_next()
         self._watch_quit()
         self._daily_job = self.after(200, self._watch_daily_usage)
@@ -128,6 +138,7 @@ class OverlayApp(customtkinter.CTk):
 
     def _quit_app(self) -> None:
         self._finish_challenge_time("interrupted")
+        self._interrupt_poop_reminder("interrupted")
         self._flush_usage()
         self.quit()
 
@@ -159,13 +170,16 @@ class OverlayApp(customtkinter.CTk):
 
     def destroy(self) -> None:
         self._finish_challenge_time("interrupted")
+        self._interrupt_poop_reminder("interrupted")
         self._flush_usage()
-        if self._daily_job is not None:
-            try:
-                self.after_cancel(self._daily_job)
-            except tk.TclError:
-                pass
-            self._daily_job = None
+        for attribute in ("_daily_job", "_job", "_bathroom_job", "_poop_job"):
+            job = getattr(self, attribute)
+            if job is not None:
+                try:
+                    self.after_cancel(job)
+                except tk.TclError:
+                    pass
+                setattr(self, attribute, None)
         super().destroy()
 
     def _watch_updates(self) -> None:
@@ -177,6 +191,7 @@ class OverlayApp(customtkinter.CTk):
             pending is not None
             and not self._showing
             and not self._bathroom_visible
+            and not self._poop_visible
             and not self._daily_limit_visible
         ):
             try:
@@ -230,7 +245,7 @@ class OverlayApp(customtkinter.CTk):
         if self._daily_limit_visible:
             self._job = self.after(SHOW_RETRY_MS, self._show_challenge)
             return
-        if self._bathroom_visible:
+        if self._bathroom_visible or self._poop_visible:
             # O lembrete está na tela: espera ele terminar.
             self._job = self.after(BATHROOM_DEFER_SECONDS * 1000, self._show_challenge)
             return
@@ -308,6 +323,9 @@ class OverlayApp(customtkinter.CTk):
         settings = self.engine.settings()
         if not settings.bathroom_reminder_enabled:
             return
+        if self._poop_visible:
+            self._schedule_bathroom(BATHROOM_DEFER_SECONDS)
+            return
         if self.engine.is_paused() or self._showing:
             # Pausa do adulto ou desafio na tela: tenta de novo em seguida.
             self._schedule_bathroom(BATHROOM_DEFER_SECONDS)
@@ -344,9 +362,167 @@ class OverlayApp(customtkinter.CTk):
             self._bathroom_panel.destroy()
             self._bathroom_panel = None
         self._bathroom_visible = False
-        if not self._showing:
+        if not self._showing and not self._poop_visible:
             self.withdraw()
         self._schedule_bathroom()
+
+    def _next_poop_time(self, settings, profile, now_local: datetime) -> datetime | None:
+        start = poop_reminder.parse_clock_minutes(settings.poop_window_start)
+        end = poop_reminder.parse_clock_minutes(settings.poop_window_end)
+        if start is None or end is None or start >= end:
+            return None
+        return poop_reminder.next_reminder_at(
+            now_local,
+            start_minutes=start,
+            end_minutes=end,
+            done_day=profile.last_poop_done_day,
+            next_allowed_at=profile.poop_next_reminder_at,
+        )
+
+    def _schedule_poop_reminder(self, delay_seconds: float | None = None) -> None:
+        if self._poop_job is not None:
+            try:
+                self.after_cancel(self._poop_job)
+            except tk.TclError:
+                pass
+            self._poop_job = None
+        settings = self.engine.settings()
+        if not settings.poop_reminder_enabled:
+            return
+        if delay_seconds is None:
+            now_local = datetime.now().astimezone()
+            target = self._next_poop_time(
+                settings,
+                self.engine.profile(),
+                now_local,
+            )
+            if target is None:
+                return
+            delay_seconds = max(0.0, (target - now_local).total_seconds())
+        self._poop_job = self.after(
+            max(int(delay_seconds * 1000), 200),
+            self._show_poop_reminder,
+        )
+
+    def _show_poop_reminder(self) -> None:
+        self._poop_job = None
+        if self._poop_visible:
+            return
+        settings = self.engine.settings()
+        if not settings.poop_reminder_enabled:
+            return
+        if (
+            self._daily_limit_visible
+            or self._bathroom_visible
+            or self._showing
+            or self.engine.is_paused()
+        ):
+            self._schedule_poop_reminder(BATHROOM_DEFER_SECONDS)
+            return
+        now_local = datetime.now().astimezone()
+        target = self._next_poop_time(
+            settings,
+            self.engine.profile(),
+            now_local,
+        )
+        if target is None:
+            return
+        if (target - now_local).total_seconds() > 1:
+            self._schedule_poop_reminder()
+            return
+        message = self._poop_message_picker.next()
+        self._poop_message = message
+        self._poop_visible = True
+        LOGGER.info("Lembrete de cocô exibido: %s", message)
+        self._poop_panel = PoopReminderPanel(
+            self,
+            message=message,
+            on_done=self._on_poop_done,
+            on_snooze=self._on_poop_snooze,
+        )
+        self._poop_panel.place(
+            relx=0.5,
+            rely=0.5,
+            anchor="center",
+            relwidth=PANEL_RELWIDTH,
+            relheight=PANEL_RELHEIGHT,
+        )
+        self._start_poop_time(message)
+        self._apply_geometry()
+        self.deiconify()
+        self._raise_above()
+        self.focus_force()
+        self.after(50, self._raise_above)
+
+    def _start_poop_time(self, message: str) -> None:
+        try:
+            self._poop_time.start(message=message)
+        except Exception:
+            LOGGER.exception("Falha ao iniciar a medição do lembrete de cocô")
+
+    def _finish_poop_time(self, outcome: str) -> None:
+        try:
+            self._poop_time.finish(outcome=outcome)
+        except Exception:
+            LOGGER.exception("Falha ao salvar o tempo do lembrete de cocô")
+
+    def _destroy_poop_panel(self) -> None:
+        if self._poop_panel is not None:
+            self._poop_panel.destroy()
+            self._poop_panel = None
+        self._poop_visible = False
+        self._poop_message = None
+        if (
+            not self._showing
+            and not self._bathroom_visible
+            and not self._daily_limit_visible
+        ):
+            self.withdraw()
+
+    def _on_poop_done(self) -> None:
+        if not self._poop_visible:
+            return
+        self._finish_poop_time("done")
+        now_local = datetime.now().astimezone()
+        profile = self.engine.profile()
+        profile.last_poop_done_day = now_local.date().isoformat()
+        profile.poop_next_reminder_at = None
+        try:
+            self.engine.store.save_profile(profile)
+        except Exception:
+            LOGGER.exception("Falha ao salvar resposta do lembrete de cocô")
+        self._destroy_poop_panel()
+        self._schedule_poop_reminder()
+
+    def _on_poop_snooze(self) -> None:
+        if not self._poop_visible:
+            return
+        self._finish_poop_time("snoozed")
+        profile = self.engine.profile()
+        profile.poop_next_reminder_at = datetime.now(timezone.utc) + timedelta(
+            seconds=POOP_SNOOZE_SECONDS
+        )
+        try:
+            self.engine.store.save_profile(profile)
+        except Exception:
+            LOGGER.exception("Falha ao salvar resposta do lembrete de cocô")
+        self._destroy_poop_panel()
+        self._schedule_poop_reminder()
+
+    def _interrupt_poop_reminder(self, outcome: str = "interrupted") -> None:
+        if not self._poop_visible:
+            return
+        self._finish_poop_time(outcome)
+        settings = self.engine.settings()
+        profile = self.engine.profile()
+        profile.poop_next_reminder_at = datetime.now(timezone.utc) + timedelta(
+            seconds=settings.poop_interval_seconds
+        )
+        try:
+            self.engine.store.save_profile(profile)
+        except Exception:
+            LOGGER.exception("Falha ao salvar interrupção do lembrete de cocô")
+        self._destroy_poop_panel()
 
     def _on_challenge_result(self, correct: bool) -> None:
         try:
@@ -469,10 +645,12 @@ class OverlayApp(customtkinter.CTk):
         if resume and not self.engine.is_paused():
             self._schedule_next()
             self._schedule_bathroom()
+            self._schedule_poop_reminder()
 
     def _clear_transient_panels(self) -> None:
         self._finish_challenge_time("interrupted")
-        for attribute in ("_job", "_bathroom_job"):
+        self._interrupt_poop_reminder("interrupted")
+        for attribute in ("_job", "_bathroom_job", "_poop_job"):
             job = getattr(self, attribute)
             if job is not None:
                 try:
@@ -491,8 +669,12 @@ class OverlayApp(customtkinter.CTk):
             self._bathroom_panel.cancel()
             self._bathroom_panel.destroy()
             self._bathroom_panel = None
+        if self._poop_panel is not None:
+            self._poop_panel.destroy()
+            self._poop_panel = None
         self._showing = False
         self._bathroom_visible = False
+        self._poop_visible = False
 
     def _place_blocking_panel(self, panel) -> None:
         panel.place(
@@ -579,6 +761,12 @@ class OverlayApp(customtkinter.CTk):
             self._hide_bathroom()
             self.engine.pause_for_adult()
             self._schedule_next()
+            return
+        if self._poop_visible:
+            self._interrupt_poop_reminder("adult_pause")
+            self.engine.pause_for_adult()
+            self._schedule_next()
+            self._schedule_poop_reminder()
             return
         if not self._showing:
             return
