@@ -42,6 +42,7 @@ def test_defaults_match_config_constants() -> None:
     assert settings.adult_pause_seconds == ADULT_PAUSE_SECONDS
     assert settings.bathroom_interval_seconds == BATHROOM_INTERVAL_SECONDS
     assert settings.bathroom_duration_seconds == BATHROOM_DURATION_SECONDS
+    assert settings.sounds_enabled is True
     assert settings.enabled_modules == MODULE_ORDER
 
 
@@ -54,6 +55,13 @@ def test_json_roundtrip() -> None:
     )
     loaded = Settings.from_json(settings.to_json())
     assert loaded == settings
+
+
+def test_sounds_enabled_roundtrip_and_old_settings_default_on() -> None:
+    settings = Settings(sounds_enabled=False)
+    assert Settings.from_json(settings.to_json()).sounds_enabled is False
+    legacy = json.dumps({"initial_interval_seconds": 240})
+    assert Settings.from_json(legacy).sounds_enabled is True
 
 
 def test_from_json_handles_garbage() -> None:

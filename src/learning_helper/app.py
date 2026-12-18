@@ -169,6 +169,22 @@ def self_check() -> int:
         if image.width <= 0 or image.height <= 0:
             raise RuntimeError("bathroom.png inválido")
 
+        import wave
+
+        from learning_helper.sounds import SOUND_FILES, sound_path
+
+        for name in SOUND_FILES:
+            path = sound_path(name)
+            if not path.is_file():
+                raise RuntimeError(f"som {name} não encontrado")
+            with wave.open(str(path), "rb") as audio:
+                if (
+                    audio.getnchannels() != 1
+                    or audio.getframerate() <= 0
+                    or audio.getnframes() <= 0
+                ):
+                    raise RuntimeError(f"som {name} inválido")
+
         import altair
         import pandas
         import streamlit

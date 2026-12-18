@@ -23,6 +23,10 @@ datas = [
         "learning_helper/overlay",
     ),
     (
+        str(SRC / "learning_helper" / "overlay" / "sounds"),
+        "learning_helper/overlay/sounds",
+    ),
+    (
         str(SRC / "learning_helper" / "stats" / "app.py"),
         "learning_helper/stats",
     ),

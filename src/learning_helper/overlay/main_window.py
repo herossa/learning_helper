@@ -30,6 +30,7 @@ from learning_helper.overlay.daily_limit import DailyLimitPanel, ExtensionPanel
 from learning_helper.overlay.geometry import format_geometry
 from learning_helper.overlay.host import ChallengePanel
 from learning_helper.security import verify_password
+from learning_helper.sounds import SoundPlayer
 from learning_helper.usage import DailyUsage
 
 PANEL_RELWIDTH = 0.62
@@ -92,6 +93,7 @@ class OverlayApp(customtkinter.CTk):
             ),
         )
         self._challenge_time = ChallengeTimeTracker(self.engine.store)
+        self._sounds = SoundPlayer()
 
         customtkinter.set_appearance_mode("light")
         self.monitor = get_primary_monitor()
@@ -247,6 +249,7 @@ class OverlayApp(customtkinter.CTk):
             self,
             spec,
             on_answer=self._on_answer,
+            on_result=self._on_challenge_result,
             feedback_ms=self.engine.settings().feedback_ms,
         )
         self._panel.place(
@@ -344,6 +347,14 @@ class OverlayApp(customtkinter.CTk):
         if not self._showing:
             self.withdraw()
         self._schedule_bathroom()
+
+    def _on_challenge_result(self, correct: bool) -> None:
+        try:
+            if not self.engine.settings().sounds_enabled:
+                return
+            self._sounds.play("correct" if correct else "wrong")
+        except Exception:
+            LOGGER.exception("Falha ao reproduzir o som do desafio")
 
     def _on_answer(self, spec: ChallengeSpec, given_answer: str) -> None:
         if not self._showing:

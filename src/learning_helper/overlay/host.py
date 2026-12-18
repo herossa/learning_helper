@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import tkinter as tk
 from collections.abc import Callable
 
@@ -9,6 +10,7 @@ from learning_helper.adaptive.models import ChallengeChoice, ChallengeSpec
 from learning_helper.config import ANSWER_UNLOCK_DELAY_MS, FEEDBACK_MS
 from learning_helper.overlay.images import color_swatch, rgb_to_hex
 
+LOGGER = logging.getLogger(__name__)
 MAX_COLUMNS = 4
 SWATCH_WIDTH = 160
 SWATCH_HEIGHT = 90
@@ -28,12 +30,14 @@ class ChallengePanel(customtkinter.CTkFrame):
         spec: ChallengeSpec,
         *,
         on_answer: Callable[[ChallengeSpec, str], None],
+        on_result: Callable[[bool], None] | None = None,
         feedback_ms: int = FEEDBACK_MS,
         answer_delay_ms: int = ANSWER_UNLOCK_DELAY_MS,
     ) -> None:
         super().__init__(parent, corner_radius=24, fg_color=CARD_COLOR)
         self._spec = spec
         self._on_answer = on_answer
+        self._on_result = on_result
         self._feedback_ms = feedback_ms
         self._answer_delay_ms = max(0, int(answer_delay_ms))
         self._answered = False
@@ -241,6 +245,11 @@ class ChallengePanel(customtkinter.CTkFrame):
         self._status.configure(
             text="Certo!" if correct else "Quase! Olhe com calma da próxima vez."
         )
+        if self._on_result is not None:
+            try:
+                self._on_result(correct)
+            except Exception:
+                LOGGER.exception("Falha ao notificar o resultado do desafio")
         self._feedback_job = self.after(
             self._feedback_ms, lambda: self._finish(given)
         )

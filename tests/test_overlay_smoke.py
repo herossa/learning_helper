@@ -77,6 +77,15 @@ class _FastConfig(RuntimeConfig):
         return 300
 
 
+class _RecordingSounds:
+    def __init__(self) -> None:
+        self.played: list[str] = []
+
+    def play(self, sound: str) -> bool:
+        self.played.append(sound)
+        return True
+
+
 def test_overlay_does_not_show_challenge_immediately(tmp_path) -> None:
     store = Store(tmp_path / "learning_helper.db")
     engine = AdaptiveEngine(store, rng=random.Random(0))
@@ -111,6 +120,7 @@ def test_challenge_panel_text_mode_submits_typed_answer() -> None:
         pytest.skip("sem display disponível")
     root.withdraw()
     answers: list[str] = []
+    results: list[bool] = []
     spec = ChallengeSpec(
         module_id="compare",
         level=1,
@@ -123,6 +133,7 @@ def test_challenge_panel_text_mode_submits_typed_answer() -> None:
         root,
         spec,
         on_answer=lambda _spec, given: answers.append(given),
+        on_result=results.append,
         feedback_ms=10,
         answer_delay_ms=0,
     )
@@ -144,6 +155,7 @@ def test_challenge_panel_text_mode_submits_typed_answer() -> None:
     panel._entry.insert(0, " 07 ")
     panel._submit_text()
     assert panel._status.cget("text") == "Certo!"
+    assert results == [True]
 
     deadline = time.monotonic() + 2
     while not answers and time.monotonic() < deadline:
@@ -319,6 +331,8 @@ def test_overlay_wrong_answer_shows_wait_before_hiding(tmp_path, monkeypatch) ->
             app = OverlayApp(engine, RuntimeConfig(debug=True))
         except tkinter.TclError:
             pytest.skip("sem display disponível")
+        sounds = _RecordingSounds()
+        app._sounds = sounds
         app._show_challenge()
         app.update()
         assert app._panel is not None
@@ -345,6 +359,7 @@ def test_overlay_wrong_answer_shows_wait_before_hiding(tmp_path, monkeypatch) ->
         assert len(windows) == 1
         assert windows[0].outcome == "wrong"
         assert windows[0].attempt_id == store.recent_attempts(spec.module_id, 1)[0].id
+        assert sounds.played == ["wrong"]
 
         deadline = time.monotonic() + 3
         while app._showing and time.monotonic() < deadline:
@@ -365,6 +380,8 @@ def test_overlay_correct_answer_hides_without_wait(tmp_path) -> None:
             app = OverlayApp(engine, RuntimeConfig(debug=True))
         except tkinter.TclError:
             pytest.skip("sem display disponível")
+        sounds = _RecordingSounds()
+        app._sounds = sounds
         app._show_challenge()
         app.update()
         assert app._panel is not None
@@ -388,6 +405,7 @@ def test_overlay_correct_answer_hides_without_wait(tmp_path) -> None:
         assert len(windows) == 1
         assert windows[0].outcome == "correct"
         assert windows[0].attempt_id == store.recent_attempts(spec.module_id, 1)[0].id
+        assert sounds.played == ["correct"]
         app.destroy()
     finally:
         store.close()
@@ -401,6 +419,8 @@ def test_overlay_adult_pause_records_interrupted_challenge_window(tmp_path) -> N
             app = OverlayApp(engine, RuntimeConfig(debug=True))
         except tkinter.TclError:
             pytest.skip("sem display disponível")
+        sounds = _RecordingSounds()
+        app._sounds = sounds
         app._show_challenge()
         app.update()
         assert app._panel is not None
@@ -409,10 +429,38 @@ def test_overlay_adult_pause_records_interrupted_challenge_window(tmp_path) -> N
         app.update()
         assert app._showing is False
         assert store.count_attempts() == 0
+        assert sounds.played == []
         windows = stats_data.load_challenge_windows(store.db_path)
         assert len(windows) == 1
         assert windows[0].outcome == "adult_pause"
         assert windows[0].attempt_id is None
+        app.destroy()
+    finally:
+        store.close()
+
+
+def test_overlay_respects_sounds_setting(tmp_path) -> None:
+    from learning_helper.settings import Settings
+
+    store = Store(tmp_path / "learning_helper.db")
+    store.save_settings(Settings(sounds_enabled=False))
+    engine = AdaptiveEngine(store, rng=random.Random(0))
+    try:
+        try:
+            app = OverlayApp(engine, RuntimeConfig(debug=True))
+        except tkinter.TclError:
+            pytest.skip("sem display disponível")
+        sounds = _RecordingSounds()
+        app._sounds = sounds
+
+        app._on_challenge_result(True)
+        app._on_challenge_result(False)
+        assert sounds.played == []
+
+        store.save_settings(Settings(sounds_enabled=True))
+        app._on_challenge_result(True)
+        app._on_challenge_result(False)
+        assert sounds.played == ["correct", "wrong"]
         app.destroy()
     finally:
         store.close()
@@ -432,6 +480,23 @@ def test_settings_window_saves_and_completes_onboarding(tmp_path) -> None:
         assert store.onboarding_completed() is True
         assert store.get_settings().initial_interval_seconds == 240
         assert store.get_profile().interval_seconds == 240
+    finally:
+        store.close()
+
+
+def test_settings_window_saves_sounds_toggle(tmp_path) -> None:
+    from learning_helper.overlay.settings_window import SettingsWindow
+
+    store = Store(tmp_path / "learning_helper.db")
+    try:
+        try:
+            window = SettingsWindow(store, first_run=True)
+        except tkinter.TclError:
+            pytest.skip("sem display disponível")
+        assert window._sounds_switch.get() is True
+        window._sounds_switch.deselect()
+        window._save()
+        assert store.get_settings().sounds_enabled is False
     finally:
         store.close()
 
