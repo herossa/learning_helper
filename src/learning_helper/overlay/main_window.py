@@ -10,6 +10,7 @@ from screeninfo import get_monitors
 from learning_helper import lifecycle, power, reminders
 from learning_helper.adaptive.engine import AdaptiveEngine
 from learning_helper.adaptive.models import ChallengeSpec
+from learning_helper.challenge_time import ChallengeTimeTracker
 from learning_helper.challenges.registry import build_challenge
 from learning_helper.config import (
     ADULT_SHORTCUT,
@@ -90,6 +91,7 @@ class OverlayApp(customtkinter.CTk):
                 else settings.daily_usage_limit_seconds
             ),
         )
+        self._challenge_time = ChallengeTimeTracker(self.engine.store)
 
         customtkinter.set_appearance_mode("light")
         self.monitor = get_primary_monitor()
@@ -123,6 +125,7 @@ class OverlayApp(customtkinter.CTk):
         self._quit_job = self.after(500, self._watch_quit)
 
     def _quit_app(self) -> None:
+        self._finish_challenge_time("interrupted")
         self._flush_usage()
         self.quit()
 
@@ -132,7 +135,28 @@ class OverlayApp(customtkinter.CTk):
         except Exception:
             LOGGER.exception("Falha ao salvar o tempo diário de uso")
 
+    def _start_challenge_time(self, module_id: str, level: int) -> None:
+        try:
+            self._challenge_time.start(module_id=module_id, level=level)
+        except Exception:
+            LOGGER.exception("Falha ao iniciar a medição do desafio")
+
+    def _finish_challenge_time(
+        self,
+        outcome: str,
+        *,
+        attempt_id: int | None = None,
+    ) -> None:
+        try:
+            self._challenge_time.finish(
+                outcome=outcome,
+                attempt_id=attempt_id,
+            )
+        except Exception:
+            LOGGER.exception("Falha ao salvar o tempo do desafio")
+
     def destroy(self) -> None:
+        self._finish_challenge_time("interrupted")
         self._flush_usage()
         if self._daily_job is not None:
             try:
@@ -232,6 +256,7 @@ class OverlayApp(customtkinter.CTk):
             relwidth=PANEL_RELWIDTH,
             relheight=PANEL_RELHEIGHT,
         )
+        self._start_challenge_time(module_id, level)
         self._apply_geometry()
         self.deiconify()
         self._raise_above()
@@ -239,6 +264,7 @@ class OverlayApp(customtkinter.CTk):
         self.after(50, self._raise_above)
 
     def _hide_overlay(self) -> None:
+        self._finish_challenge_time("interrupted")
         if self._panel is not None:
             self._panel.destroy()
             self._panel = None
@@ -323,7 +349,11 @@ class OverlayApp(customtkinter.CTk):
         if not self._showing:
             return
         correct = spec.is_correct(given_answer)
-        self.engine.record_attempt(spec, given_answer)
+        attempt = self.engine.record_attempt(spec, given_answer)
+        self._finish_challenge_time(
+            "correct" if correct else "wrong",
+            attempt_id=attempt.id,
+        )
         # O intervalo começa na resposta; se ele vencer durante a espera, o
         # próximo desafio aguarda o fim do bloqueio.
         self._schedule_next()
@@ -430,6 +460,7 @@ class OverlayApp(customtkinter.CTk):
             self._schedule_bathroom()
 
     def _clear_transient_panels(self) -> None:
+        self._finish_challenge_time("interrupted")
         for attribute in ("_job", "_bathroom_job"):
             job = getattr(self, attribute)
             if job is not None:
@@ -540,6 +571,7 @@ class OverlayApp(customtkinter.CTk):
             return
         if not self._showing:
             return
+        self._finish_challenge_time("adult_pause")
         self.engine.pause_for_adult()
         self._hide_overlay()
         self._schedule_next()

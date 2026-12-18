@@ -282,6 +282,40 @@ class Store:
         self._conn.commit()
         return self.get_daily_usage(day)
 
+    def insert_challenge_window(
+        self,
+        *,
+        started_at: datetime,
+        ended_at: datetime,
+        duration_ms: int,
+        module_id: str,
+        level: int,
+        outcome: str,
+        attempt_id: int | None = None,
+    ) -> int:
+        duration = int(duration_ms)
+        if duration < 0:
+            raise ValueError("O tempo do desafio não pode ser negativo.")
+        cursor = self._conn.execute(
+            """
+            INSERT INTO challenge_windows (
+                started_at, ended_at, duration_ms, module_id, level,
+                outcome, attempt_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                _dumps_dt(started_at),
+                _dumps_dt(ended_at),
+                duration,
+                module_id,
+                int(level),
+                outcome,
+                attempt_id,
+            ),
+        )
+        self._conn.commit()
+        return int(cursor.lastrowid)
+
     def insert_attempt(
         self,
         *,

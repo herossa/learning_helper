@@ -21,20 +21,34 @@ def _db_path() -> Path:
     return Path(configured) if configured else default_db_path()
 
 
+def _since(days: int | None) -> datetime | None:
+    if days is None:
+        return None
+    return datetime.now(timezone.utc) - timedelta(days=days)
+
+
 @st.cache_data(ttl=15, show_spinner=False)
 def _load_attempts(
     db_path: str,
     days: int | None,
     modules: tuple[str, ...],
 ) -> list[data.AttemptRecord]:
-    since = (
-        None
-        if days is None
-        else datetime.now(timezone.utc) - timedelta(days=days)
-    )
     return data.load_attempts(
         Path(db_path),
-        since=since,
+        since=_since(days),
+        module_ids=modules or None,
+    )
+
+
+@st.cache_data(ttl=15, show_spinner=False)
+def _load_challenge_windows(
+    db_path: str,
+    days: int | None,
+    modules: tuple[str, ...],
+) -> list[data.ChallengeWindowRecord]:
+    return data.load_challenge_windows(
+        Path(db_path),
+        since=_since(days),
         module_ids=modules or None,
     )
 
@@ -54,6 +68,17 @@ def _local_time(moment: datetime) -> str:
 
 def _accuracy(value: float) -> str:
     return f"{value * 100:.0f}%"
+
+
+def _format_elapsed_ms(value_ms: int) -> str:
+    total_seconds = max(0, int(round(value_ms / 1000)))
+    hours, remainder = divmod(total_seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if hours:
+        return f"{hours} h {minutes} min" if minutes else f"{hours} h"
+    if minutes:
+        return f"{minutes} min {seconds} s" if seconds else f"{minutes} min"
+    return f"{seconds} s"
 
 
 def _status(module: str, profile: data.ProfileSummary | None) -> str:
@@ -112,16 +137,23 @@ def main() -> None:
             str(db_path), PERIODS[period_label], tuple(selected_modules)
         )
         profile = _load_profile(str(db_path))
+        windows = _load_challenge_windows(
+            str(db_path), PERIODS[period_label], tuple(selected_modules)
+        )
     except data.StatsDataError as exc:
         st.error(str(exc))
         st.stop()
 
     totals = data.kpis(records)
-    columns = st.columns(4)
+    columns = st.columns(5)
     columns[0].metric("Tentativas", totals.attempts)
     columns[1].metric("Acertos", totals.correct)
     columns[2].metric("Precisão", _accuracy(totals.accuracy))
     columns[3].metric("Dias ativos", totals.active_days)
+    columns[4].metric(
+        "Tempo em desafios",
+        _format_elapsed_ms(data.challenge_time_total_ms(windows)),
+    )
 
     if not records:
         st.info(
@@ -151,6 +183,23 @@ def main() -> None:
             "A precisão é calculada sobre as tentativas do dia; dias sem "
             "tentativas não aparecem no gráfico."
         )
+
+        windows_daily = data.challenge_time_by_day(windows)
+        if windows_daily:
+            time_frame = pd.DataFrame(
+                {
+                    "Dia": pd.to_datetime([item.day for item in windows_daily]),
+                    "Tempo (s)": [
+                        round(item.total_ms / 1000, 1) for item in windows_daily
+                    ],
+                }
+            ).set_index("Dia")
+            st.subheader("Tempo de desafio por dia")
+            st.bar_chart(time_frame["Tempo (s)"])
+            st.caption(
+                "Tempo total em que o desafio ficou na tela, sem contar a "
+                "espera após resposta errada."
+            )
 
     with modules:
         summaries = {item.module_id: item for item in data.by_module(records)}

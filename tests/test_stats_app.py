@@ -28,6 +28,17 @@ def test_dashboard_renders_metrics(tmp_path, monkeypatch) -> None:
                 given_answer="a" if index < 2 else "b",
                 is_correct=index < 2,
             )
+        from datetime import datetime, timezone
+
+        now = datetime.now(timezone.utc)
+        store.insert_challenge_window(
+            started_at=now,
+            ended_at=now,
+            duration_ms=45000,
+            module_id="colors",
+            level=1,
+            outcome="correct",
+        )
     finally:
         store.close()
 
@@ -37,6 +48,7 @@ def test_dashboard_renders_metrics(tmp_path, monkeypatch) -> None:
     assert metrics["Tentativas"] == "3"
     assert metrics["Acertos"] == "2"
     assert metrics["Precisão"] == "67%"
+    assert metrics["Tempo em desafios"] == "45 s"
 
 
 def test_dashboard_shows_empty_state(tmp_path, monkeypatch) -> None:
