@@ -39,6 +39,14 @@ def test_dashboard_renders_metrics(tmp_path, monkeypatch) -> None:
             level=1,
             outcome="correct",
         )
+        store.insert_reminder_window(
+            kind="poop",
+            started_at=now,
+            ended_at=now,
+            duration_ms=65000,
+            outcome="done",
+            message="Mensagem",
+        )
     finally:
         store.close()
 
@@ -49,6 +57,8 @@ def test_dashboard_renders_metrics(tmp_path, monkeypatch) -> None:
     assert metrics["Acertos"] == "2"
     assert metrics["Precisão"] == "67%"
     assert metrics["Tempo em desafios"] == "45 s"
+    assert metrics["Tempo no lembrete de cocô"] == "1 min 5 s"
+    assert any("lembrete de cocô" in subheader.value for subheader in app.subheader)
 
 
 def test_dashboard_shows_empty_state(tmp_path, monkeypatch) -> None:

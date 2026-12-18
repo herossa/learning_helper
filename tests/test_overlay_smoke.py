@@ -710,3 +710,218 @@ def test_settings_window_rejects_mismatched_password(tmp_path) -> None:
         window.destroy()
     finally:
         store.close()
+
+
+def test_poop_panel_calls_callbacks_once() -> None:
+    import customtkinter
+
+    from learning_helper.overlay.poop import PoopReminderPanel
+
+    try:
+        root = customtkinter.CTk()
+    except tkinter.TclError:
+        pytest.skip("sem display disponível")
+    root.withdraw()
+    done: list[int] = []
+    snooze: list[int] = []
+    panel = PoopReminderPanel(
+        root,
+        message="Hora de checar os dinossauros: você quer fazer cocô?",
+        on_done=lambda: done.append(1),
+        on_snooze=lambda: snooze.append(1),
+    )
+    panel.pack()
+    root.update()
+    panel._handle_done()
+    panel._handle_done()
+    assert done == [1]
+    assert snooze == []
+    root.destroy()
+
+    try:
+        root = customtkinter.CTk()
+    except tkinter.TclError:
+        pytest.skip("sem display disponível")
+    root.withdraw()
+    panel = PoopReminderPanel(
+        root,
+        message="Mensagem",
+        on_done=lambda: done.append(2),
+        on_snooze=lambda: snooze.append(2),
+    )
+    panel.pack()
+    root.update()
+    panel._handle_snooze()
+    assert snooze == [2]
+    root.destroy()
+
+
+def _enable_poop_reminder(store) -> None:
+    from learning_helper.settings import Settings
+
+    store.save_settings(
+        Settings(
+            poop_reminder_enabled=True,
+            poop_window_start="00:00",
+            poop_window_end="23:59",
+        )
+    )
+
+
+def test_overlay_poop_reminder_done_saves_day_and_time(tmp_path) -> None:
+    store = Store(tmp_path / "learning_helper.db")
+    engine = AdaptiveEngine(store, rng=random.Random(0))
+    try:
+        try:
+            app = OverlayApp(engine, RuntimeConfig(debug=True))
+        except tkinter.TclError:
+            pytest.skip("sem display disponível")
+        _enable_poop_reminder(store)
+        app._show_poop_reminder()
+        app.update()
+        assert app._poop_visible is True
+        assert app._poop_panel is not None
+        from learning_helper.poop_reminder import MESSAGES
+
+        shown_message = app._poop_message
+        assert shown_message in MESSAGES
+
+        app._show_challenge()
+        app.update()
+        assert app._showing is False
+
+        app._poop_panel._handle_done()
+        app.update()
+        assert app._poop_visible is False
+        assert app._poop_panel is None
+        expected_day = datetime.now().astimezone().date().isoformat()
+        assert engine.profile().last_poop_done_day == expected_day
+        assert engine.profile().poop_next_reminder_at is None
+        windows = stats_data.load_reminder_windows(store.db_path, kind="poop")
+        assert len(windows) == 1
+        assert windows[0].outcome == "done"
+        assert windows[0].message == shown_message
+        assert windows[0].duration_ms >= 0
+        assert app._poop_job is not None
+        app.destroy()
+    finally:
+        store.close()
+
+
+def test_overlay_poop_reminder_snooze_sets_five_minutes(tmp_path) -> None:
+    store = Store(tmp_path / "learning_helper.db")
+    engine = AdaptiveEngine(store, rng=random.Random(0))
+    try:
+        try:
+            app = OverlayApp(engine, RuntimeConfig(debug=True))
+        except tkinter.TclError:
+            pytest.skip("sem display disponível")
+        _enable_poop_reminder(store)
+        app._show_poop_reminder()
+        app.update()
+        before = datetime.now(timezone.utc)
+        app._poop_panel._handle_snooze()
+        app.update()
+        after = datetime.now(timezone.utc)
+        assert app._poop_visible is False
+        next_at = engine.profile().poop_next_reminder_at
+        assert next_at is not None
+        assert before + timedelta(minutes=4, seconds=55) <= next_at <= after + timedelta(
+            minutes=5, seconds=5
+        )
+        windows = stats_data.load_reminder_windows(store.db_path, kind="poop")
+        assert [window.outcome for window in windows] == ["snoozed"]
+        assert app._poop_job is not None
+        app.destroy()
+    finally:
+        store.close()
+
+
+def test_overlay_poop_reminder_adult_shortcut_interrupts(tmp_path) -> None:
+    store = Store(tmp_path / "learning_helper.db")
+    engine = AdaptiveEngine(store, rng=random.Random(0))
+    try:
+        try:
+            app = OverlayApp(engine, RuntimeConfig(debug=True))
+        except tkinter.TclError:
+            pytest.skip("sem display disponível")
+        _enable_poop_reminder(store)
+        app._show_poop_reminder()
+        app.update()
+        app._on_adult_pause()
+        app.update()
+        assert app._poop_visible is False
+        assert app._poop_panel is None
+        assert engine.is_paused() is True
+        assert engine.profile().last_poop_done_day is None
+        assert engine.profile().poop_next_reminder_at is not None
+        windows = stats_data.load_reminder_windows(store.db_path, kind="poop")
+        assert [window.outcome for window in windows] == ["adult_pause"]
+        app.destroy()
+    finally:
+        store.close()
+
+
+def test_overlay_poop_reminder_daily_limit_interrupts(tmp_path) -> None:
+    store = Store(tmp_path / "learning_helper.db")
+    engine = AdaptiveEngine(store, rng=random.Random(0))
+    try:
+        try:
+            app = OverlayApp(engine, RuntimeConfig(debug=True))
+        except tkinter.TclError:
+            pytest.skip("sem display disponível")
+        _enable_poop_reminder(store)
+        app._show_poop_reminder()
+        app.update()
+        app._show_daily_limit()
+        app.update()
+        assert app._poop_visible is False
+        assert app._poop_panel is None
+        assert app._daily_limit_visible is True
+        windows = stats_data.load_reminder_windows(store.db_path, kind="poop")
+        assert [window.outcome for window in windows] == ["interrupted"]
+        app.destroy()
+    finally:
+        store.close()
+
+
+def test_overlay_poop_reminder_disabled_does_not_show(tmp_path) -> None:
+    store = Store(tmp_path / "learning_helper.db")
+    engine = AdaptiveEngine(store, rng=random.Random(0))
+    try:
+        try:
+            app = OverlayApp(engine, RuntimeConfig(debug=True))
+        except tkinter.TclError:
+            pytest.skip("sem display disponível")
+        app._show_poop_reminder()
+        app.update()
+        assert app._poop_visible is False
+        assert app._poop_panel is None
+        assert app._poop_job is None
+        app.destroy()
+    finally:
+        store.close()
+
+
+def test_settings_window_saves_poop_reminder_settings(tmp_path) -> None:
+    from learning_helper.overlay.settings_window import SettingsWindow
+
+    store = Store(tmp_path / "learning_helper.db")
+    try:
+        try:
+            window = SettingsWindow(store, first_run=False)
+        except tkinter.TclError:
+            pytest.skip("sem display disponível")
+        window._poop_switch.select()
+        window._vars["poop_start"].set("19:00")
+        window._vars["poop_end"].set("21:30")
+        window._vars["poop_interval"].set("45")
+        window._save()
+
+        settings = store.get_settings()
+        assert settings.poop_reminder_enabled is True
+        assert settings.poop_window_start == "19:00"
+        assert settings.poop_window_end == "21:30"
+        assert settings.poop_interval_seconds == 45 * 60
+    finally:
+        store.close()
