@@ -17,6 +17,9 @@ from learning_helper.config import (
     MAX_LEVEL,
     MIN_INTERVAL_SECONDS,
     MODULE_ORDER,
+    POOP_REMINDER_INTERVAL_SECONDS,
+    POOP_WINDOW_END,
+    POOP_WINDOW_START,
     UNLOCK_THRESHOLD,
     WRONG_ANSWER_WAIT_SECONDS,
 )
@@ -43,6 +46,10 @@ def test_defaults_match_config_constants() -> None:
     assert settings.bathroom_interval_seconds == BATHROOM_INTERVAL_SECONDS
     assert settings.bathroom_duration_seconds == BATHROOM_DURATION_SECONDS
     assert settings.sounds_enabled is True
+    assert settings.poop_reminder_enabled is False
+    assert settings.poop_window_start == POOP_WINDOW_START
+    assert settings.poop_window_end == POOP_WINDOW_END
+    assert settings.poop_interval_seconds == POOP_REMINDER_INTERVAL_SECONDS
     assert settings.enabled_modules == MODULE_ORDER
 
 
@@ -242,6 +249,49 @@ def test_from_json_unknown_keeps_defaults() -> None:
     loaded = Settings.from_json(json.dumps({"bathroom_reminder_enabled": False}))
     assert loaded.bathroom_reminder_enabled is False
     assert loaded == Settings(bathroom_reminder_enabled=False)
+
+
+def test_poop_reminder_fields_roundtrip_and_old_settings_defaults() -> None:
+    settings = Settings(
+        poop_reminder_enabled=True,
+        poop_window_start="19:00",
+        poop_window_end="21:30",
+        poop_interval_seconds=45 * 60,
+    )
+    loaded = Settings.from_json(settings.to_json())
+    assert loaded == settings
+    legacy = Settings.from_json(json.dumps({"initial_interval_seconds": 240}))
+    assert legacy.poop_reminder_enabled is False
+    assert legacy.poop_window_start == POOP_WINDOW_START
+    assert legacy.poop_window_end == POOP_WINDOW_END
+    assert legacy.poop_interval_seconds == POOP_REMINDER_INTERVAL_SECONDS
+
+
+def test_poop_reminder_validation() -> None:
+    assert Settings(
+        poop_window_start="18:00", poop_window_end="20:00"
+    ).validate() == []
+    bad_format = Settings(poop_window_start="18h", poop_window_end="20:00").validate()
+    assert any("HH:MM" in error for error in bad_format)
+    bad_order = Settings(poop_window_start="20:00", poop_window_end="18:00").validate()
+    assert any("antes do fim" in error for error in bad_order)
+    bad_interval = Settings(poop_interval_seconds=60).validate()
+    assert any("intervalo do lembrete de cocô" in error for error in bad_interval)
+
+
+def test_poop_reminder_normalizes_interval_and_times() -> None:
+    normalized = Settings(
+        poop_window_start=" 18:00 ",
+        poop_window_end=" 20:00 ",
+        poop_interval_seconds=1,
+    ).normalized()
+    assert normalized.poop_window_start == "18:00"
+    assert normalized.poop_window_end == "20:00"
+    assert normalized.poop_interval_seconds == 5 * 60
+    assert (
+        Settings(poop_interval_seconds=99_999).normalized().poop_interval_seconds
+        == 4 * 60 * 60
+    )
 
 
 @pytest.mark.parametrize(

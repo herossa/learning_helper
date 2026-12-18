@@ -22,7 +22,9 @@ CREATE TABLE IF NOT EXISTS profile (
     adult_pause_until TEXT,
     -- 180 espelha INITIAL_INTERVAL_SECONDS (config.py).
     interval_seconds INTEGER NOT NULL DEFAULT 180,
-    last_bathroom_reminder_at TEXT
+    last_bathroom_reminder_at TEXT,
+    last_poop_done_day TEXT,
+    poop_next_reminder_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -51,3 +53,16 @@ CREATE TABLE IF NOT EXISTS challenge_windows (
 
 CREATE INDEX IF NOT EXISTS idx_challenge_windows_started
     ON challenge_windows (started_at);
+
+CREATE TABLE IF NOT EXISTS reminder_windows (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    ended_at TEXT NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    outcome TEXT NOT NULL,
+    message TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_reminder_windows_kind_started
+    ON reminder_windows (kind, started_at);
